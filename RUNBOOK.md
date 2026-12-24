@@ -50,3 +50,21 @@ python3 score.py run01 --write
 ```
 
 此命令生成本轮 README.md 和 scores.json。核查原文链接、首次发现与严格命中排名、分级矩阵、各比例的分子分母及漏检、失败和排除原因，再把裁判依据与结果单独提交。独立复核者在同一版本运行 `python3 score.py run01` 即可重算。复判可在独立分支中修改 verdict.json 后用 --write 重建汇总并对比 Git 差异，原始回答与封存清单保持不动。
+
+## Linux 下使用 Codex CLI 调度
+
+本轮使用 [scripts/run_offline.py](scripts/run_offline.py) 代替手工 start、prepare 与收集回答。使用已登录的 Codex CLI、Linux 文件与网络沙箱、系统 Python、Poppler、Bash 和 ripgrep。调度者可连接模型服务，须能创建隔离命名空间。先提交脚本和协议，检查时只用无关文件。以下示例只发出第一批 5 题。
+
+```sh
+python3 scripts/run_offline.py check
+python3 scripts/run_offline.py freeze run01
+git add -- results/run01/config.json
+git commit -m "Freeze run01 before launch" -- results/run01/config.json
+python3 scripts/run_offline.py batch run01 01 02 03 04 05
+```
+
+- freeze 新建 offline 轮次，记录协议提交、提示词和题面清单摘要、预检结果、模型、工具版本、预算与重试策略。每批先核对已提交配置、工具与隔离；已有记录的题号拒绝再次启动。每批不超过 5 题。
+- 每题把 prepare 生成的目录作为唯一可写工作区。独立进程使用新 HOME 和 CODEX_HOME，控制器通过临时链接使用已有登录。沙箱不挂载凭据，只开放本题以及系统最小运行环境、只读命令、库、共享资源和 CLI 辅助文件。每题结束后由调度器清理临时目录。CLI 工具不继承代理或密钥。禁用权限提升、搜索、插件、应用、记忆和子代理。
+- check 在同一权限配置下测试单题文件可读、另一临时目录和仓库不可见、认证文件不可见、IPv4 和 IPv6 套接字被拒绝。抽查初始提示未包含仓库、记忆摘要或已知连接器。预检只覆盖所列检查，不能排除模型预训练记忆，也不提供第三方运行证明。
+- 每题以标准输入传入 prompt.txt 原文。started.json 登记启动时间和提示摘要。execution.json 登记耗时、退出码、原始记录文件名及摘要。只保存 CLI 最终输出文件的原始字节或失败原因，不保存终端日志。中断后仅有启动记录的题须核实并记录失败，不可删除记录重跑。
+- 每批结束后检查隐私和文件范围，单独提交该批记录。20 题收齐后再按第 3 节封存、解封及裁判。
