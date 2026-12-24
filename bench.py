@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 IDS = [f'{i:02}' for i in range(1, 21)]
 MODES = ('offline', 'paper')
+PROTOCOL = '2.2'
 FIELDS = ('model', 'reasoning', 'tools', 'budget', 'isolation', 'retry_policy')
 KEY = ROOT.parent / 'output' / 'PaperAuditBench-key-v2.1'
 
@@ -73,7 +74,8 @@ def start(run, mode):
     if subprocess.check_output(['git', 'status', '--porcelain', '--', '.', ':!results'], cwd=ROOT):
         raise ValueError('先提交实验协议和工具的改动')
     config = dict.fromkeys(FIELDS, '')
-    config.update(mode=mode, protocol_commit=commit, created_utc=datetime.now(timezone.utc).isoformat(),
+    config.update(mode=mode, protocol_version=PROTOCOL, protocol_commit=commit,
+                  created_utc=datetime.now(timezone.utc).isoformat(),
                   prompt_sha256=digest(ROOT / f'prompts/{mode}.txt'),
                   files_sha256=digest(ROOT / 'dataset/files.tsv'))
     run.mkdir(parents=True)
@@ -85,6 +87,8 @@ def start(run, mode):
 
 def snapshot(run):
     config = read(run / 'config.json')
+    if config.get('protocol_version') != PROTOCOL:
+        raise ValueError('协议版本不符，请检出该轮的协议提交')
     if config['mode'] not in MODES or not all(config[k].strip() for k in FIELDS):
         raise ValueError('请补全 config.json')
     if config['prompt_sha256'] != digest(ROOT / f"prompts/{config['mode']}.txt") or (
@@ -123,8 +127,11 @@ def template(case):
         return {'decision': '运行失败', 'items': [], 'note': '见 failure.txt'}
     raw = (case/'report.txt').read_text(encoding='utf-8').strip()
     items = []
-    for title in re.findall(r'^##[ \t]+(?:问题[ \t]*)?\d+[.、)]?[ \t]+(.+)$', raw, re.M):
-        items.append({'title': title, 'verdict': '', 'reason': ''})
+    for heading in re.findall(r'^##[ \t]+(?:问题[ \t]*)?\d+[.、)]?[ \t]+(.+)$', raw, re.M):
+        match = re.match(r'【(严重|非严重)】(.*)', heading)
+        severity, title = match.groups() if match else ('', heading)
+        items.append({'title': title.strip(), 'severity': severity, 'verdict': '',
+                      'impact_ok': None, 'reason': ''})
     return {'decision': raw.splitlines()[0].strip(), 'items': items, 'note': ''}
 
 
